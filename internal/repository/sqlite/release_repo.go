@@ -107,11 +107,10 @@ func (r *releaseRepo) IssuedByCircuit(ctx context.Context, circuitID string) (*d
 }
 
 func (r *releaseRepo) Expirable(ctx context.Context, t time.Time, limit int) ([]domain.NightRelease, error) {
-	queryUntil := t.Add(15 * time.Minute)
 	rows, err := r.ex.QueryContext(ctx,
 		`SELECT `+releaseColumns+` FROM night_release
-		 WHERE status = 'issued' AND expires_at <= ? ORDER BY expires_at LIMIT ?`,
-		fmtTime(queryUntil), limit)
+		 WHERE status = 'issued' AND expires_at < ? ORDER BY expires_at LIMIT ?`,
+		fmtTime(t), limit)
 	if err != nil {
 		return nil, err
 	}

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"time"
 
 	"airfield/internal/apperr"
 	"airfield/internal/audit"
@@ -174,10 +173,11 @@ func (s *ReleaseService) Revoke(ctx context.Context, actor, id string, reason st
 }
 
 // ExpireOverdue 放行到期处理（后台作业调用）：返回处理数量。
+// 仅处理已真正超过截止时刻（expires_at 早于当前时刻）的放行单，
+// 尚未到截止的放行必须保持有效。
 func (s *ReleaseService) ExpireOverdue(ctx context.Context) (int, error) {
 	now := s.d.Clk.Now()
-	scanUntil := now.Add(15 * time.Minute)
-	releases, err := s.d.Tx.Read().Releases.Expirable(ctx, scanUntil, 100)
+	releases, err := s.d.Tx.Read().Releases.Expirable(ctx, now, 100)
 	if err != nil {
 		return 0, err
 	}
@@ -190,6 +190,10 @@ func (s *ReleaseService) ExpireOverdue(ctx context.Context) (int, error) {
 			}
 			if fresh.Status != domain.ReleaseIssued {
 				return nil // 已被并发处理
+			}
+			// 二次确认：以实际截止时刻为准，尚未到期则保持有效。
+			if !now.After(fresh.ExpiresAt) {
+				return nil
 			}
 			from := string(fresh.Status)
 			fresh.Status = domain.ReleaseExpired
