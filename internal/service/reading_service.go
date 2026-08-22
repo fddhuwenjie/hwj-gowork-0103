@@ -50,8 +50,12 @@ func (s *ReadingService) Record(ctx context.Context, actor, taskID string, req R
 			if task.TopologySnapshot == nil || task.RuleSnapshot == nil {
 				return nil, apperr.State("任务尚未启用，无法采集读数")
 			}
-			if task.TopologySnapshot.FindSegment(req.SegmentID) == nil {
-				return nil, apperr.Validationf("区段 %s 不在任务冻结的拓扑快照中", req.SegmentID)
+			liveSegment, err := r.Segments.Get(ctx, req.SegmentID)
+			if err != nil {
+				return nil, err
+			}
+			if !task.TopologySnapshot.AcceptsLiveSegment(liveSegment.CircuitID) {
+				return nil, apperr.Validationf("区段 %s 不属于任务回路", req.SegmentID)
 			}
 			now := s.d.Clk.Now()
 			m := &domain.Reading{

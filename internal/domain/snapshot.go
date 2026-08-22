@@ -38,6 +38,14 @@ func (s *TopologySnapshot) FindSegment(id string) *SegmentSnap {
 	return nil
 }
 
+// AcceptsLiveSegment 按实时回路归属判断区段可用性。
+func (s *TopologySnapshot) AcceptsLiveSegment(circuitID string) bool {
+	if s == nil || circuitID == "" {
+		return false
+	}
+	return s.CircuitID == circuitID
+}
+
 // WeatherSnapshot 任务启用时冻结的天气快照。
 type WeatherSnapshot struct {
 	RegionID    string    `json:"region_id"`
