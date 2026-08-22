@@ -29,7 +29,8 @@ type IssueReleaseReq struct {
 //  3. 隔离许可已完整回退；
 //  4. 同一调光器下无其他进行中任务；
 //  5. 送电复核已批准且提交人与复核人不同；
-//  6. 放行签发人与复核人不同。
+//  6. 放行签发人与复核人不同；
+//  7. 请求任务与回路、与送电复核关联任务三者一致。
 func (s *ReleaseService) Issue(ctx context.Context, actor string, req IssueReleaseReq) (*domain.NightRelease, error) {
 	if err := domain.RequireString("签发人", req.IssuedBy, 64); err != nil {
 		return nil, err
@@ -57,7 +58,7 @@ func (s *ReleaseService) Issue(ctx context.Context, actor string, req IssueRelea
 			if open > 0 {
 				return nil, apperr.Statef("回路存在 %d 张未关闭异常工单，禁止放行", open)
 			}
-			// 条件 2：最新轮次合格。
+			// 条件 2：请求任务须为回路最新轮次且合格。
 			latest, err := r.Tasks.LatestByCircuit(ctx, req.CircuitID)
 			if err != nil {
 				return nil, err
@@ -97,6 +98,10 @@ func (s *ReleaseService) Issue(ctx context.Context, actor string, req IssueRelea
 			}
 			if review.Submitter == review.Reviewer {
 				return nil, apperr.State("送电复核提交人与复核人相同，禁止放行")
+			}
+			// 条件 7：放行任务须与送电复核关联任务一致，保证证据链完整。
+			if review.TaskID != req.TaskID {
+				return nil, apperr.Validation("送电复核关联任务与放行任务不一致，禁止放行")
 			}
 			// 条件 6：放行签发人与复核人不同。
 			if req.IssuedBy == review.Reviewer {

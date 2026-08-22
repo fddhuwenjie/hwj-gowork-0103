@@ -17,12 +17,9 @@ const reviewColumns = `id, circuit_id, task_id, isolation_id, submitter, reviewe
 	check_items, reject_reason, reviewed_at, version, created_at, updated_at`
 
 func (r *reviewRepo) Create(ctx context.Context, m *domain.PowerReview) error {
-	var latestTaskID string
-	if err := r.ex.QueryRowContext(ctx,
-		`SELECT id FROM test_task WHERE circuit_id = ? AND status = 'completed' ORDER BY round DESC, id DESC LIMIT 1`,
-		m.CircuitID).Scan(&latestTaskID); err == nil {
-		m.TaskID = latestTaskID
-	}
+	// 复核单关联的 task_id 由服务层按请求原样传入并完成一致性校验，仓储仅负责持久化。
+	// 不得在此用回路最新任务覆盖请求中的任务，否则送电复核证据与提交人选择不一致，
+	// 复核详情将无法对应原始证据。
 	items, err := json.Marshal(m.CheckItems)
 	if err != nil {
 		return apperr.Internal(err)

@@ -24,8 +24,18 @@ type SubmitReviewReq struct {
 }
 
 // Submit 提交送电复核（幂等）：前置条件为隔离已恢复、无未关闭异常、任务已完成。
+// 请求中的任务必须原样保留，且与回路、隔离许可三者一致：任务与隔离许可均须归属本回路。
 func (s *ReviewService) Submit(ctx context.Context, actor string, req SubmitReviewReq) (*domain.PowerReview, error) {
 	if err := domain.RequireString("提交人", req.Submitter, 64); err != nil {
+		return nil, err
+	}
+	if err := domain.RequireString("回路", req.CircuitID, 128); err != nil {
+		return nil, err
+	}
+	if err := domain.RequireString("任务", req.TaskID, 128); err != nil {
+		return nil, err
+	}
+	if err := domain.RequireString("隔离许可", req.IsolationID, 128); err != nil {
 		return nil, err
 	}
 	if len(req.CheckItems) == 0 {
@@ -38,11 +48,12 @@ func (s *ReviewService) Submit(ctx context.Context, actor string, req SubmitRevi
 			if err != nil {
 				return nil, err
 			}
-			if task.CircuitID == "" {
-				return nil, apperr.Validation("复核任务缺少回路")
-			}
 			if task.Status != domain.TaskCompleted {
 				return nil, apperr.State("任务尚未完成，禁止提交送电复核")
+			}
+			// 任务必须归属请求回路，避免把其他回路（或同回路另一轮）的任务与当前隔离许可混搭提交。
+			if task.CircuitID != req.CircuitID {
+				return nil, apperr.Validation("任务与回路不一致，禁止提交送电复核")
 			}
 			iso, err := r.Isolations.Get(ctx, req.IsolationID)
 			if err != nil {
@@ -62,6 +73,7 @@ func (s *ReviewService) Submit(ctx context.Context, actor string, req SubmitRevi
 				return nil, apperr.Statef("回路存在 %d 张未关闭异常工单，禁止提交送电复核", open)
 			}
 			now := s.d.Clk.Now()
+			// TaskID 原样保留请求中的任务，不得被回路最新任务替换。
 			m := &domain.PowerReview{
 				ID: ids.New("prv"), CircuitID: req.CircuitID, TaskID: req.TaskID, IsolationID: req.IsolationID,
 				Submitter: req.Submitter, Status: domain.ReviewSubmitted, CheckItems: req.CheckItems,
@@ -73,6 +85,7 @@ func (s *ReviewService) Submit(ctx context.Context, actor string, req SubmitRevi
 			if err := s.d.Audit.Record(ctx, r.Audits, audit.Entry{
 				EntityType: audit.EntityReview, EntityID: m.ID, Action: audit.ActionSubmit,
 				Actor: actor, ToStatus: string(m.Status),
+				Detail: map[string]any{"task_id": m.TaskID, "isolation_id": m.IsolationID},
 			}); err != nil {
 				return nil, err
 			}
@@ -154,16 +167,20 @@ func (s *ReviewService) review(ctx context.Context, actor, id string, req Review
 	return out, err
 }
 
-// Approve 复核批准：附加校验回路最新任务结论合格。
+// Approve 复核批准：校验复核单关联的任务（即提交人选择的原始证据任务）合格且归属本回路。
+// 不再改取回路最新任务，确保复核详情与批准依据为同一任务。
 func (s *ReviewService) Approve(ctx context.Context, actor, id string, req ReviewActionReq) (*domain.PowerReview, error) {
 	return s.review(ctx, actor, id, req, domain.ReviewApproved, audit.ActionApprove,
 		func(r *repository.Repos, m *domain.PowerReview) error {
-			latest, err := r.Tasks.LatestByCircuit(ctx, m.CircuitID)
+			task, err := r.Tasks.Get(ctx, m.TaskID)
 			if err != nil {
 				return err
 			}
-			if latest.Conclusion != domain.ConclusionPass || latest.Status != domain.TaskCompleted {
-				return apperr.State("回路最新轮次测试未合格，禁止批准送电复核")
+			if task.CircuitID != m.CircuitID {
+				return apperr.State("复核关联任务与回路不一致，禁止批准送电复核")
+			}
+			if task.Status != domain.TaskCompleted || task.Conclusion != domain.ConclusionPass {
+				return apperr.State("复核关联任务未完成合格，禁止批准送电复核")
 			}
 			return nil
 		})
