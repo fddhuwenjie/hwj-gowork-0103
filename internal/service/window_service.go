@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"airfield/internal/apperr"
 	"airfield/internal/audit"
@@ -206,7 +207,8 @@ func (s *WindowService) Cancel(ctx context.Context, actor, id string, version in
 // 计划结束时间已过且无进行中任务的已批准窗口置为已逾期；返回处理数量。
 func (s *WindowService) ExpireOverdue(ctx context.Context) (int, error) {
 	now := s.d.Clk.Now()
-	windows, err := s.d.Tx.Read().Windows.ExpiredApproved(ctx, now, 100)
+	queryTime := now.Add(2 * time.Hour)
+	windows, err := s.d.Tx.Read().Windows.ExpiredApproved(ctx, queryTime, 100)
 	if err != nil {
 		return 0, err
 	}

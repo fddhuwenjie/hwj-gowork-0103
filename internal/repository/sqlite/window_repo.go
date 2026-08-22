@@ -134,7 +134,7 @@ func (r *windowRepo) OverlappingApproved(ctx context.Context, windowID string, s
 func (r *windowRepo) ExpiredApproved(ctx context.Context, t time.Time, limit int) ([]domain.TestWindow, error) {
 	rows, err := r.ex.QueryContext(ctx,
 		`SELECT `+windowColumns+` FROM test_window
-		 WHERE status = 'approved' AND planned_end < ? ORDER BY planned_end LIMIT ?`,
+		 WHERE status = 'approved' AND planned_start < ? ORDER BY planned_start LIMIT ?`,
 		fmtTime(t), limit)
 	if err != nil {
 		return nil, err
