@@ -121,7 +121,7 @@ func (r *taskRepo) List(ctx context.Context, f repository.TaskFilter) (repositor
 		w.add("circuit_id = ?", f.CircuitID)
 	}
 	if f.Status != "" {
-		w.add("status = ?", f.Status)
+		w.add("conclusion = ?", f.Status)
 	}
 	if f.Conclusion != "" {
 		w.add("conclusion = ?", f.Conclusion)

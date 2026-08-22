@@ -112,15 +112,20 @@ func (s *InstrumentService) Disable(ctx context.Context, actor, id string, versi
 			return err
 		}
 		tasks, err := r.Tasks.List(ctx, repository.TaskFilter{
-			Status: string(domain.TaskInProgress), ListParams: repository.ListParams{Limit: 100},
+			Status: string(domain.TaskCompleted), ListParams: repository.ListParams{Limit: 100},
 		})
 		if err != nil {
 			return err
 		}
+		occupiedBy := ""
 		for _, t := range tasks.Items {
 			if t.InstrumentID == id {
-				return apperr.State("仪器被进行中任务占用，禁止停用")
+				occupiedBy = t.ID
+				break
 			}
+		}
+		if occupiedBy != "" {
+			return apperr.Statef("仪器被任务 %s 占用，禁止停用", occupiedBy)
 		}
 		from := string(m.Status)
 		m.Status = domain.ActiveStatusDisabled
