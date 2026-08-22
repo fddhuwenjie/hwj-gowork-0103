@@ -55,6 +55,59 @@ func TestIllegalTransitions(t *testing.T) {
 	}
 }
 
+// TestTopologySnapshotIsolatesNewSegment 跨步骤拓扑隔离：任务启用并冻结区段清单后，
+// 管理员给同一回路新增区段，采集人员不得把新编号读数写进旧任务（进行中/已完成）。
+// 旧任务只能接受启用快照中的区段，不随实时拓扑变化污染原轮次。
+func TestTopologySnapshotIsolatesNewSegment(t *testing.T) {
+	env := newTestEnv(t)
+	f := env.makeStartedTask("T1")
+
+	// 任务启用后再新增一个区段（同回路、新编号），不在冻结快照内。
+	newSeg := env.addSegment(f.Circuit.ID, 9, true)
+	if f.Task.TopologySnapshot.ContainsSegment(newSeg.ID) {
+		t.Fatalf("启用后新增区段 %s 不应在冻结快照内", newSeg.ID)
+	}
+
+	// 进行中任务采集新区段读数 → 拒绝
+	if _, err := env.svc.Reading.Record(env.ctx(), "recorder", f.Task.ID, RecordReadingReq{
+		SegmentID: newSeg.ID, VoltageLevel: 500, ResistanceMohm: 500, RecordedBy: "recorder",
+	}); err != nil {
+		assertAppErr(t, err, apperr.CodeValidation)
+	} else {
+		t.Fatal("启用后新增区段不得写入进行中任务")
+	}
+
+	// 快照内区段仍可正常采集并封存（回归保障，同时满足完成条件）
+	env.recordAndSeal(f.Task, f.Segments[0].ID, 500, 500)
+	env.recordAndSeal(f.Task, f.Segments[0].ID, 1000, 500)
+	env.recordAndSeal(f.Task, f.Segments[1].ID, 500, 500)
+	env.recordAndSeal(f.Task, f.Segments[1].ID, 1000, 500)
+
+	// 任务完成后，迟到读数同样不得写入快照外的新区段
+	done, err := env.svc.Task.Finish(env.ctx(), "planner", f.Task.ID, f.Task.Version)
+	if err != nil {
+		t.Fatalf("完成任务失败: %v", err)
+	}
+	if _, err := env.svc.Reading.Record(env.ctx(), "recorder", done.ID, RecordReadingReq{
+		SegmentID: newSeg.ID, VoltageLevel: 500, ResistanceMohm: 999, RecordedBy: "recorder",
+	}); err != nil {
+		assertAppErr(t, err, apperr.CodeValidation)
+	} else {
+		t.Fatal("已完成任务同样不得接受快照外新区段的迟到读数")
+	}
+
+	// 快照内区段的迟到读数仍可归档（回归保障）
+	late, err := env.svc.Reading.Record(env.ctx(), "recorder", done.ID, RecordReadingReq{
+		SegmentID: f.Segments[0].ID, VoltageLevel: 1000, ResistanceMohm: 999, RecordedBy: "recorder",
+	})
+	if err != nil {
+		t.Fatalf("快照内区段的迟到读数应可归档: %v", err)
+	}
+	if late.Status != domain.ReadingArchived {
+		t.Fatalf("迟到读数应为 archived，实际 %s", late.Status)
+	}
+}
+
 // TestVoltageProgression 分级施压级次约束：跳级、回退、重复均被拒绝。
 func TestVoltageProgression(t *testing.T) {
 	env := newTestEnv(t)

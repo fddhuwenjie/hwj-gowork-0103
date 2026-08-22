@@ -38,12 +38,13 @@ func (s *TopologySnapshot) FindSegment(id string) *SegmentSnap {
 	return nil
 }
 
-// AcceptsLiveSegment 按实时回路归属判断区段可用性。
-func (s *TopologySnapshot) AcceptsLiveSegment(circuitID string) bool {
-	if s == nil || circuitID == "" {
+// ContainsSegment 判断区段是否属于冻结的拓扑快照（任务启用时已纳入）。
+// 任务只能采集快照内区段的读数；启用后新增或删除的实时区段不得污染原轮次。
+func (s *TopologySnapshot) ContainsSegment(segmentID string) bool {
+	if s == nil || segmentID == "" {
 		return false
 	}
-	return s.CircuitID == circuitID
+	return s.FindSegment(segmentID) != nil
 }
 
 // WeatherSnapshot 任务启用时冻结的天气快照。

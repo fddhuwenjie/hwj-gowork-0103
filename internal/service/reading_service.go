@@ -25,8 +25,11 @@ type RecordReadingReq struct {
 }
 
 // Record 采集读数（幂等）：
-//   - 任务进行中：创建草稿读数，校验区段属于拓扑快照、级次不得跳跃；
+//   - 任务进行中：创建草稿读数，校验区段属于冻结的拓扑快照、级次不得跳跃；
 //   - 任务已完成：迟到读数直接归档到原轮次，不参与判定、不改变结论。
+//
+// 区段归属以任务启用时冻结的拓扑快照为准，不读取实时拓扑：启用后管理员新增的
+// 区段虽属同一回路，但不在快照内，不得写入原轮次，避免实时拓扑污染原任务判定。
 func (s *ReadingService) Record(ctx context.Context, actor, taskID string, req RecordReadingReq) (*domain.Reading, error) {
 	if err := domain.RequireString("区段", req.SegmentID, 128); err != nil {
 		return nil, err
@@ -50,12 +53,10 @@ func (s *ReadingService) Record(ctx context.Context, actor, taskID string, req R
 			if task.TopologySnapshot == nil || task.RuleSnapshot == nil {
 				return nil, apperr.State("任务尚未启用，无法采集读数")
 			}
-			liveSegment, err := r.Segments.Get(ctx, req.SegmentID)
-			if err != nil {
-				return nil, err
-			}
-			if !task.TopologySnapshot.AcceptsLiveSegment(liveSegment.CircuitID) {
-				return nil, apperr.Validationf("区段 %s 不属于任务回路", req.SegmentID)
+			// 区段必须存在于启用时冻结的拓扑快照内，禁止读取实时拓扑：
+			// 启用后新增/删除的区段即便同回路也不得污染原轮次。
+			if !task.TopologySnapshot.ContainsSegment(req.SegmentID) {
+				return nil, apperr.Validationf("区段 %s 不在任务冻结的拓扑快照内，禁止采集读数", req.SegmentID)
 			}
 			now := s.d.Clk.Now()
 			m := &domain.Reading{

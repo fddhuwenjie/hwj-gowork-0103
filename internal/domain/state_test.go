@@ -98,3 +98,29 @@ func TestValidateRuleContent(t *testing.T) {
 		t.Fatal("零阈值应被拒绝")
 	}
 }
+
+// TestTopologySnapshotContainsSegment 校验区段归属以冻结快照为准：
+// 启用后新增的区段即便同回路，也不得被任务接受。
+func TestTopologySnapshotContainsSegment(t *testing.T) {
+	var nilSnap *TopologySnapshot
+	if nilSnap.ContainsSegment("seg-1") {
+		t.Fatal("nil 快照不应接受任何区段")
+	}
+	snap := &TopologySnapshot{CircuitID: "ckt-1", Segments: []SegmentSnap{
+		{ID: "seg-1", Seq: 1, Name: "入口段", Required: true},
+		{ID: "seg-2", Seq: 2, Name: "中段", Required: false},
+	}}
+	if !snap.ContainsSegment("seg-1") {
+		t.Fatal("快照内区段应被接受")
+	}
+	if !snap.ContainsSegment("seg-2") {
+		t.Fatal("快照内非必测区段也应被接受")
+	}
+	// 启用后新增的同回路区段不在快照内，必须被拒绝——这是修复的核心点。
+	if snap.ContainsSegment("seg-new") {
+		t.Fatal("启用后新增区段不在冻结快照内，不应被接受")
+	}
+	if snap.ContainsSegment("") {
+		t.Fatal("空区段 ID 不应被接受")
+	}
+}
