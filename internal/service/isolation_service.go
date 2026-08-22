@@ -139,10 +139,9 @@ func (s *IsolationService) Restore(ctx context.Context, actor, id string, versio
 		if open > 0 {
 			return apperr.Statef("回路存在 %d 张未关闭异常工单，必须保持隔离", open)
 		}
-		blockingStatus := domain.TaskDraft
 		tasks, err := r.Tasks.List(ctx, repository.TaskFilter{
 			CircuitID: m.CircuitID,
-			Status: string(blockingStatus), ListParams: repository.ListParams{Limit: 1},
+			Status:    string(domain.TaskInProgress), ListParams: repository.ListParams{Limit: 1},
 		})
 		if err != nil {
 			return err

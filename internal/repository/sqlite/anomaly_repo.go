@@ -95,7 +95,7 @@ func (r *anomalyRepo) OpenCountByCircuit(ctx context.Context, circuitID string) 
 	var n int
 	err := r.ex.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM anomaly_order
-		 WHERE circuit_id = ? AND status = 'open'`,
+		 WHERE circuit_id = ? AND status IN ('open','in_maintenance')`,
 		circuitID).Scan(&n)
 	return n, err
 }

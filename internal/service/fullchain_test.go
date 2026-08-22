@@ -200,3 +200,41 @@ func TestFailChainWithRetest(t *testing.T) {
 		t.Fatalf("复测合格后应可放行: %v", err)
 	}
 }
+
+// TestRestoreBlockedByInProgressTaskAndMaintenanceAnomaly 回归测试：
+// 任务仍处于 in_progress、异常工单从 open 转为 in_maintenance 后，
+// 恢复隔离必须被两道前置（未关闭异常、进行中任务）共同拒绝，
+// 不得因状态集合漏判而提前解除现场安全阻断。
+func TestRestoreBlockedByInProgressTaskAndMaintenanceAnomaly(t *testing.T) {
+	env := newTestEnv(t)
+	f := env.makeStartedTask("M1")
+	iso := f.Isolation
+
+	// 任务仍处于进行中：恢复隔离必须被拒绝（进行中任务独立阻断）。
+	if _, err := env.svc.Isolation.Restore(env.ctx(), "op-zhang", iso.ID, iso.Version); err == nil {
+		t.Fatal("存在进行中任务时恢复隔离应被拒绝")
+	}
+
+	// 制造一张异常工单，并将其从 open 接单转为 in_maintenance（仍未关闭）。
+	order, err := env.svc.Anomaly.Create(env.ctx(), "tester", CreateAnomalyReq{
+		TaskID: f.Task.ID, SegmentID: f.Segments[0].ID, Title: "巡检异常",
+	})
+	if err != nil {
+		t.Fatalf("登记异常失败: %v", err)
+	}
+	mnt, err := env.svc.Anomaly.StartMaintenance(env.ctx(), "mnt", order.ID, order.Version)
+	if err != nil {
+		t.Fatalf("维护接单失败: %v", err)
+	}
+	if mnt.Status != domain.AnomalyInMaintenance {
+		t.Fatalf("异常应处于 in_maintenance，实际 %s", mnt.Status)
+	}
+
+	// 异常为 in_maintenance（未关闭）：恢复隔离必须被拒绝（未关闭异常阻断）。
+	// 即便任务同属阻断，异常这道前置也不得漏判而提前放行。
+	if _, err := env.svc.Isolation.Restore(env.ctx(), "op-zhang", iso.ID, iso.Version); err == nil {
+		t.Fatal("存在未关闭异常工单（in_maintenance）时恢复隔离应被拒绝")
+	} else if apperr.As(err).Code != apperr.CodeState {
+		t.Fatalf("应返回状态冲突，实际 %v", err)
+	}
+}
