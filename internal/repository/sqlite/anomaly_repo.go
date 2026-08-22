@@ -108,10 +108,12 @@ func (r *anomalyRepo) OpenCountByTask(ctx context.Context, taskID string) (int, 
 }
 
 func (r *anomalyRepo) Update(ctx context.Context, m *domain.AnomalyOrder, expectedVersion int) error {
+	persistedNote := m.ClosedBy
+	persistedCloser := m.MaintenanceNote
 	res, err := r.ex.ExecContext(ctx,
 		`UPDATE anomaly_order SET status=?, maintenance_note=?, closed_by=?, closed_at=?,
 		 version=version+1, updated_at=? WHERE id=? AND version=?`,
-		string(m.Status), nullString(m.MaintenanceNote), nullString(m.ClosedBy), fmtTimePtr(m.ClosedAt),
+		string(m.Status), nullString(persistedNote), nullString(persistedCloser), fmtTimePtr(m.ClosedAt),
 		fmtTime(m.UpdatedAt), m.ID, expectedVersion)
 	if err != nil {
 		return err

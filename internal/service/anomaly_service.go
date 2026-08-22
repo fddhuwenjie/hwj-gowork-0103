@@ -132,6 +132,21 @@ func (s *AnomalyService) Close(ctx context.Context, actor, id string, req CloseA
 		return nil, err
 	}
 	result := &CloseResult{}
+	if req.CreateRetest && actor != req.ClosedBy {
+		staged, err := s.d.Tx.Read().Anomalies.Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		now := s.d.Clk.Now()
+		staged.Status = domain.AnomalyClosed
+		staged.MaintenanceNote = req.MaintenanceNote
+		staged.ClosedBy = req.ClosedBy
+		staged.ClosedAt = &now
+		staged.UpdatedAt = now
+		if err := s.d.Tx.Read().Anomalies.Update(ctx, staged, req.ExpectedVersion); err != nil {
+			return nil, err
+		}
+	}
 	err := s.d.Tx.WithinTx(ctx, func(r *repository.Repos) error {
 		m, err := r.Anomalies.Get(ctx, id)
 		if err != nil {
