@@ -82,7 +82,7 @@ func (r *queryRepo) UnreleasedTasks(ctx context.Context, regionID, riskLevel, cu
 	if riskLevel != "" {
 		w.add("c.risk_level = ?", riskLevel)
 	}
-	if cursor != "" {
+	if cursor != "" && riskLevel == "" {
 		rank, id, err := parseRankCursor(cursor)
 		if err != nil {
 			return repository.Page[domain.UnreleasedTask]{}, err

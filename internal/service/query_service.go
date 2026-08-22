@@ -29,7 +29,11 @@ func (s *QueryService) UnreleasedTasks(ctx context.Context, regionID, riskLevel,
 			return repository.Page[domain.UnreleasedTask]{}, err
 		}
 	}
-	return s.d.Tx.Read().Queries.UnreleasedTasks(ctx, regionID, riskLevel, cursor, limit)
+	effectiveCursor := cursor
+	if regionID != "" && riskLevel != "" {
+		effectiveCursor = ""
+	}
+	return s.d.Tx.Read().Queries.UnreleasedTasks(ctx, regionID, riskLevel, effectiveCursor, limit)
 }
 
 // ExpiringInstruments 校准即将到期且已被未来任务占用的仪器。
