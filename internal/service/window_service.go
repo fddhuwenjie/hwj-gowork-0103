@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"time"
 
 	"airfield/internal/apperr"
 	"airfield/internal/audit"
@@ -205,10 +204,11 @@ func (s *WindowService) Cancel(ctx context.Context, actor, id string, version in
 
 // ExpireOverdue 逾期窗口扫描（后台作业调用）：
 // 计划结束时间已过且无进行中任务的已批准窗口置为已逾期；返回处理数量。
+// 仅当计划结束时刻真正到达（now >= planned_end）后才允许变更状态，
+// 不得提前失效：未到结束时刻的窗口（临近截止或较早开始的长时段）须保持已批准。
 func (s *WindowService) ExpireOverdue(ctx context.Context) (int, error) {
 	now := s.d.Clk.Now()
-	queryTime := now.Add(2 * time.Hour)
-	windows, err := s.d.Tx.Read().Windows.ExpiredApproved(ctx, queryTime, 100)
+	windows, err := s.d.Tx.Read().Windows.ExpiredApproved(ctx, now, 100)
 	if err != nil {
 		return 0, err
 	}
@@ -222,26 +222,30 @@ func (s *WindowService) ExpireOverdue(ctx context.Context) (int, error) {
 			if fresh.Status != domain.WindowApproved {
 				return nil // 已被并发处理
 			}
-			tasks, err := r.Tasks.List(ctx, repository.TaskFilter{
-				CircuitID: fresh.CircuitID, Status: string(domain.TaskInProgress),
-				ListParams: repository.ListParams{Limit: 100},
-			})
-			if err != nil {
-				return err
-			}
-			for _, t := range tasks.Items {
-				if t.WindowID == fresh.ID {
-					return nil // 任务仍在进行，本轮不逾期
+			// 计划结束时刻未到则不得提前失效（并发审批/时钟回拨等防御性复核）。
+			if !now.Before(fresh.PlannedEnd) {
+				tasks, err := r.Tasks.List(ctx, repository.TaskFilter{
+					CircuitID: fresh.CircuitID, Status: string(domain.TaskInProgress),
+					ListParams: repository.ListParams{Limit: 100},
+				})
+				if err != nil {
+					return err
 				}
+				for _, t := range tasks.Items {
+					if t.WindowID == fresh.ID {
+						return nil // 任务仍在进行，本轮不逾期
+					}
+				}
+				from := string(fresh.Status)
+				fresh.Status = domain.WindowExpired
+				fresh.UpdatedAt = now
+				if err := r.Windows.Update(ctx, fresh, fresh.Version); err != nil {
+					return err
+				}
+				return s.d.Audit.RecordStatus(ctx, r.Audits, audit.EntityWindow, fresh.ID,
+					audit.ActionExpire, "system", from, string(domain.WindowExpired), nil)
 			}
-			from := string(fresh.Status)
-			fresh.Status = domain.WindowExpired
-			fresh.UpdatedAt = now
-			if err := r.Windows.Update(ctx, fresh, fresh.Version); err != nil {
-				return err
-			}
-			return s.d.Audit.RecordStatus(ctx, r.Audits, audit.EntityWindow, fresh.ID,
-				audit.ActionExpire, "system", from, string(domain.WindowExpired), nil)
+			return nil
 		})
 		if err != nil {
 			return processed, err

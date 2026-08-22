@@ -130,11 +130,13 @@ func (r *windowRepo) OverlappingApproved(ctx context.Context, windowID string, s
 	return items, rows.Err()
 }
 
-// ExpiredApproved 返回计划结束时间早于 t 的已批准窗口。
+// ExpiredApproved 返回计划结束时间已过（planned_end <= t）的已批准窗口。
+// 必须比对 planned_end 而非 planned_start：只有当计划结束时刻真正到达，
+// 已批准窗口才允许被逾期扫描置为已逾期，否则会让尚未到结束时刻的窗口提前失效。
 func (r *windowRepo) ExpiredApproved(ctx context.Context, t time.Time, limit int) ([]domain.TestWindow, error) {
 	rows, err := r.ex.QueryContext(ctx,
 		`SELECT `+windowColumns+` FROM test_window
-		 WHERE status = 'approved' AND planned_start < ? ORDER BY planned_start LIMIT ?`,
+		 WHERE status = 'approved' AND planned_end <= ? ORDER BY planned_end LIMIT ?`,
 		fmtTime(t), limit)
 	if err != nil {
 		return nil, err

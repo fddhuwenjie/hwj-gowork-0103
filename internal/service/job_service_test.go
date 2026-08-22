@@ -33,6 +33,49 @@ func TestWindowOverdueScanJob(t *testing.T) {
 	}
 }
 
+// TestWindowOverdueScanNotBeforeEnd 回归：计划结束时刻未到时，后台逾期扫描
+// 不得提前把已批准窗口标成已逾期——无论它是较早开始的长时段，还是临近截止。
+// 只有计划结束时刻真正到达（now >= planned_end）后，已批准窗口才允许转为 expired。
+func TestWindowOverdueScanNotBeforeEnd(t *testing.T) {
+	env := newTestEnv(t)
+	region := env.makeRegion("RG-J3")
+	// 两个独立调光器，避免窗口互斥校核（同回路或共用调光器不得重叠）。
+	ccrA := env.makeCCR(region.ID, "CCR-J3a")
+	ccrB := env.makeCCR(region.ID, "CCR-J3b")
+	circuitA := env.makeCircuit(region.ID, ccrA.ID, "CKT-J3a", "medium")
+	circuitB := env.makeCircuit(region.ID, ccrB.ID, "CKT-J3b", "medium")
+
+	// 长时段窗口：2 小时前开始、4 小时后才结束（开始早但结束未到）。
+	longWin := env.makeApprovedWindow(circuitA.ID, -2, 6)
+	// 临近截止窗口：1 小时前开始、30 分钟后才结束（既未到结束时刻）。
+	nearWin := env.makeApprovedWindow(circuitB.ID, -1, 1.5)
+
+	// 后台逾期扫描在计划结束前运行——两者均不得提前失效。
+	n, err := env.svc.Window.ExpireOverdue(env.ctx())
+	if err != nil || n != 0 {
+		t.Fatalf("结束时刻未到不应处理任何窗口: n=%d err=%v", n, err)
+	}
+	for _, id := range []string{longWin.ID, nearWin.ID} {
+		fresh, _ := env.svc.Window.Get(env.ctx(), id)
+		if fresh.Status != domain.WindowApproved {
+			t.Fatalf("窗口 %s 结束时刻未到，应保持 approved，实际 %s", id, fresh.Status)
+		}
+	}
+
+	// 推进时钟越过两窗口的结束时刻后再扫描——此时才应真正逾期。
+	env.clk.Add(4 * time.Hour)
+	n, err = env.svc.Window.ExpireOverdue(env.ctx())
+	if err != nil || n != 2 {
+		t.Fatalf("结束时刻已过应处理 2 个逾期窗口: n=%d err=%v", n, err)
+	}
+	for _, id := range []string{longWin.ID, nearWin.ID} {
+		fresh, _ := env.svc.Window.Get(env.ctx(), id)
+		if fresh.Status != domain.WindowExpired {
+			t.Fatalf("窗口 %s 结束时刻已过应为 expired，实际 %s", id, fresh.Status)
+		}
+	}
+}
+
 // TestReleaseExpireJob 放行到期处理作业。
 func TestReleaseExpireJob(t *testing.T) {
 	env := newTestEnv(t)
