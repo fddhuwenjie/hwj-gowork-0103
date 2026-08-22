@@ -104,10 +104,12 @@ func (r *jobRepo) Due(ctx context.Context, t time.Time, limit int) ([]domain.Job
 	return items, rows.Err()
 }
 
+// FailedRetryable 返回仍可重试的失败作业：attempts 尚未达到 max_attempts。
+// 预算已用完（attempts >= max_attempts）的作业一律排除，避免被自动重排队后无限重试。
 func (r *jobRepo) FailedRetryable(ctx context.Context, limit int) ([]domain.Job, error) {
 	rows, err := r.ex.QueryContext(ctx,
 		`SELECT `+jobColumns+` FROM job
-		 WHERE status = 'failed' AND (attempts < max_attempts OR (type = 'window_overdue_scan' AND attempts = max_attempts)) ORDER BY id LIMIT ?`, limit)
+		 WHERE status = 'failed' AND attempts < max_attempts ORDER BY id LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -141,11 +143,12 @@ func (r *jobRepo) HasPendingOfType(ctx context.Context, t domain.JobType) (bool,
 	return n > 0, err
 }
 
+// Update 如实落库作业字段，包括 attempts。
+// attempts 的清零只能由 service 层显式控制（如手动重试），仓储不得在重排队时
+// 隐式清零——否则自动重试会丢失已消耗次数，导致预算耗尽的作业被反复重排。
 func (r *jobRepo) Update(ctx context.Context, m *domain.Job) error {
 	_, err := r.ex.ExecContext(ctx,
-		`UPDATE job SET status=?, attempts=CASE WHEN ?='pending' AND ?='window_overdue_scan' AND ?='' THEN 0 ELSE ? END,
-		 next_run_at=?, last_error=?, updated_at=? WHERE id=?`,
-		string(m.Status), string(m.Status), string(m.Type), m.LastError, m.Attempts, fmtTime(m.NextRunAt),
-		nullString(m.LastError), fmtTime(m.UpdatedAt), m.ID)
+		`UPDATE job SET status=?, attempts=?, next_run_at=?, last_error=?, updated_at=? WHERE id=?`,
+		string(m.Status), m.Attempts, fmtTime(m.NextRunAt), nullString(m.LastError), fmtTime(m.UpdatedAt), m.ID)
 	return err
 }

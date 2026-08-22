@@ -123,7 +123,7 @@ func (s *JobService) runOne(ctx context.Context, j domain.Job) error {
 		if runErr != nil {
 			fresh.LastError = runErr.Error()
 			if fresh.Attempts < fresh.MaxAttempts {
-				// 指数退避重排队
+				// 指数退避重排队（保留已消耗次数）
 				fresh.Status = domain.JobPending
 				fresh.NextRunAt = fresh.UpdatedAt.Add(backoff(fresh.Attempts))
 			} else {
@@ -213,7 +213,9 @@ func cycleInterval(t domain.JobType) time.Duration {
 	}
 }
 
-// RetryFailed 失败作业重试：未超上限的失败作业重新排队，返回数量。
+// RetryFailed 失败作业重试：未超预算的失败作业重新排队，返回数量。
+// 预算已用完（attempts >= max_attempts）的作业一律跳过，避免后续扫描无限重试。
+// 重排队只把状态置回 pending，保留已消耗的 attempts，使预算可持续消耗直至耗尽。
 func (s *JobService) RetryFailed(ctx context.Context) (int, error) {
 	jobs, err := s.d.Tx.Read().Jobs.FailedRetryable(ctx, 100)
 	if err != nil {
@@ -229,11 +231,8 @@ func (s *JobService) RetryFailed(ctx context.Context) (int, error) {
 			if fresh.Status != domain.JobFailed {
 				return nil
 			}
-			exhausted := fresh.Attempts >= fresh.MaxAttempts
-			if fresh.Type == domain.JobWindowOverdueScan {
-				exhausted = fresh.Attempts > fresh.MaxAttempts
-			}
-			if exhausted {
+			// 预算已用完，不再自动重排（保持 failed）。
+			if fresh.Attempts >= fresh.MaxAttempts {
 				return nil
 			}
 			fresh.Status = domain.JobPending
@@ -255,6 +254,7 @@ func (s *JobService) RetryFailed(ctx context.Context) (int, error) {
 }
 
 // ManualRetry 手动重试指定失败作业（HTTP 接口）。
+// 手动重试由操作者显式发起，重置 attempts 以重启完整预算。
 func (s *JobService) ManualRetry(ctx context.Context, actor, id string) (*domain.Job, error) {
 	var out *domain.Job
 	err := s.d.Tx.WithinTx(ctx, func(r *repository.Repos) error {
