@@ -23,17 +23,19 @@ func (s *QueryService) AtRiskCircuits(ctx context.Context, withinHours int) ([]d
 }
 
 // UnreleasedTasks 按区域与风险等级稳定分页的未放行任务。
+//
+// 分页键为（风险等级序, 任务 id），二者对已完成任务恒定不变。游标谓词
+// (rank > ? OR (rank = ? AND id > ?)) 刻画的是“在键集上严格后于游标”，这与
+// 当前的过滤条件无关：任何 region/risk 过滤只缩小候选集，不会改写剩余行的键序，
+// 因此游标在任意筛选组合下都能正确推进，不能因筛选条件而重置。早期实现曾在校验到
+// region 与 risk 同时给出时把游标清空，导致第二页重新从首项起步，已移除。
 func (s *QueryService) UnreleasedTasks(ctx context.Context, regionID, riskLevel, cursor string, limit int) (repository.Page[domain.UnreleasedTask], error) {
 	if riskLevel != "" {
 		if _, err := domain.ParseRiskLevel(riskLevel); err != nil {
 			return repository.Page[domain.UnreleasedTask]{}, err
 		}
 	}
-	effectiveCursor := cursor
-	if regionID != "" && riskLevel != "" {
-		effectiveCursor = ""
-	}
-	return s.d.Tx.Read().Queries.UnreleasedTasks(ctx, regionID, riskLevel, effectiveCursor, limit)
+	return s.d.Tx.Read().Queries.UnreleasedTasks(ctx, regionID, riskLevel, cursor, limit)
 }
 
 // ExpiringInstruments 校准即将到期且已被未来任务占用的仪器。

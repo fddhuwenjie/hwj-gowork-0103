@@ -70,7 +70,12 @@ func (r *queryRepo) AtRiskCircuits(ctx context.Context, now, until time.Time) ([
 }
 
 // UnreleasedTasks 未放行任务：任务已完成、无 issued 放行单引用，
-// 按（风险等级, 任务 id）键集分页，游标格式 "<rank>|<task_id>"。
+// 按（风险等级序, 任务 id）键集分页，游标格式 "<rank>|<task_id>"。
+//
+// 分页键（rank, task_id）对已完成任务恒定不变，region/risk 过滤只缩小候选集，
+// 不改写剩余行的键序，故游标谓词 (rank > ? OR (rank = ? AND id > ?)) 在任意筛选
+// 组合下都能正确推进下一页。早期实现曾在 riskLevel != "" 时跳过游标谓词，导致
+// 带风险过滤翻页时第二页重新从首项起步，已修正：游标谓词只与游标本身是否非空相关。
 func (r *queryRepo) UnreleasedTasks(ctx context.Context, regionID, riskLevel, cursor string, limit int) (repository.Page[domain.UnreleasedTask], error) {
 	const rankExpr = `CASE c.risk_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END`
 	w := &whereBuilder{}
@@ -82,7 +87,7 @@ func (r *queryRepo) UnreleasedTasks(ctx context.Context, regionID, riskLevel, cu
 	if riskLevel != "" {
 		w.add("c.risk_level = ?", riskLevel)
 	}
-	if cursor != "" && riskLevel == "" {
+	if cursor != "" {
 		rank, id, err := parseRankCursor(cursor)
 		if err != nil {
 			return repository.Page[domain.UnreleasedTask]{}, err
