@@ -11,9 +11,15 @@ import (
 	"airfield/internal/service"
 )
 
+type jobRunner interface {
+	Recover(context.Context) (int, error)
+	EnsureRecurring(context.Context) error
+	RunDue(context.Context, int) (int, error)
+}
+
 // Scheduler 后台作业调度器。
 type Scheduler struct {
-	svc      *service.JobService
+	svc      jobRunner
 	log      *slog.Logger
 	interval time.Duration
 
@@ -25,6 +31,10 @@ type Scheduler struct {
 
 // NewScheduler 创建调度器。interval 为调度周期。
 func NewScheduler(svc *service.JobService, log *slog.Logger, interval time.Duration) *Scheduler {
+	return newScheduler(svc, log, interval)
+}
+
+func newScheduler(svc jobRunner, log *slog.Logger, interval time.Duration) *Scheduler {
 	if interval <= 0 {
 		interval = 15 * time.Second
 	}
@@ -44,7 +54,7 @@ func (s *Scheduler) Start(ctx context.Context) error {
 		s.mu.Unlock()
 		return nil
 	}
-	runCtx, cancel := context.WithCancel(context.Background())
+	runCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
 	s.mu.Unlock()
 
@@ -65,7 +75,7 @@ func (s *Scheduler) loop(ctx context.Context) {
 		case <-ticker.C:
 		case <-s.wakeCh:
 		}
-		n, err := s.svc.RunDue(context.Background(), 20)
+		n, err := s.svc.RunDue(ctx, 20)
 		if err != nil {
 			s.log.Error("执行到期作业失败", "error", err)
 			continue

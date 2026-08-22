@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -16,6 +17,26 @@ import (
 	"airfield/internal/repository/sqlite"
 	"airfield/internal/service"
 )
+
+type blockingJobRunner struct {
+	started  chan struct{}
+	canceled chan struct{}
+}
+
+func (r *blockingJobRunner) Recover(context.Context) (int, error) { return 0, nil }
+
+func (r *blockingJobRunner) EnsureRecurring(context.Context) error { return nil }
+
+func (r *blockingJobRunner) RunDue(ctx context.Context, _ int) (int, error) {
+	close(r.started)
+	select {
+	case <-ctx.Done():
+		close(r.canceled)
+		return 0, ctx.Err()
+	case <-time.After(2 * time.Second):
+		return 0, errors.New("作业执行没有收到取消信号")
+	}
+}
 
 // newSchedulerEnv 构建真实 SQLite 文件 + 假时钟 + 作业服务。
 func newSchedulerEnv(t *testing.T) (*service.Services, *clock.Fake) {
@@ -42,8 +63,9 @@ func TestSchedulerStartRecover(t *testing.T) {
 	svc, clk := newSchedulerEnv(t)
 	now := clk.Now()
 	// 预置一个中断的 running 作业
+	runningID := ids.New("job")
 	err := svc.Tx().Read().Jobs.Create(context.Background(), &domain.Job{
-		ID: ids.New("job"), Type: domain.JobWindowOverdueScan, Payload: "{}",
+		ID: runningID, Type: domain.JobWindowOverdueScan, Payload: "{}",
 		Status: domain.JobRunning, Attempts: 1, MaxAttempts: 3,
 		NextRunAt: now, CreatedAt: now, UpdatedAt: now,
 	})
@@ -68,6 +90,16 @@ func TestSchedulerStartRecover(t *testing.T) {
 		if j.Status != domain.JobPending {
 			t.Fatalf("作业应处于 pending: %+v", j)
 		}
+	}
+	recovered, err := svc.Tx().Read().Jobs.Get(context.Background(), runningID)
+	if err != nil || !recovered.UpdatedAt.Equal(now) {
+		t.Fatalf("恢复时间必须来自注入时钟: err=%v job=%+v", err, recovered)
+	}
+	audits, err := svc.Tx().Read().Audits.List(context.Background(), repository.AuditFilter{
+		EntityType: audit.EntityJob, EntityID: "-", ListParams: repository.ListParams{Limit: 10},
+	})
+	if err != nil || len(audits.Items) != 1 || audits.Items[0].Action != audit.ActionRecover {
+		t.Fatalf("恢复操作必须生成一条审计记录: err=%v audits=%+v", err, audits.Items)
 	}
 	s.Stop()
 	s.Stop() // 重复停止安全
@@ -94,5 +126,41 @@ func TestSchedulerRunDueExecutes(t *testing.T) {
 	n, err := svc.Job.RunDue(context.Background(), 10)
 	if err != nil || n == 0 {
 		t.Fatalf("应执行到期作业: n=%d err=%v", n, err)
+	}
+}
+
+// TestSchedulerCancellationStopsActiveRun 验证取消信号会传到正在执行的作业。
+func TestSchedulerCancellationStopsActiveRun(t *testing.T) {
+	runner := &blockingJobRunner{
+		started:  make(chan struct{}),
+		canceled: make(chan struct{}),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := newScheduler(runner, slog.New(slog.NewJSONHandler(io.Discard, nil)), time.Hour)
+	if err := s.Start(ctx); err != nil {
+		t.Fatalf("启动失败: %v", err)
+	}
+	s.Wake()
+	select {
+	case <-runner.started:
+	case <-time.After(time.Second):
+		t.Fatal("调度作业没有开始执行")
+	}
+
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		s.Stop()
+		close(done)
+	}()
+	select {
+	case <-runner.canceled:
+	case <-time.After(time.Second):
+		t.Fatal("运行中的作业没有收到取消信号")
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("调度器停止超时")
 	}
 }

@@ -123,10 +123,10 @@ func (r *jobRepo) FailedRetryable(ctx context.Context, limit int) ([]domain.Job,
 	return items, rows.Err()
 }
 
-func (r *jobRepo) ResetRunning(ctx context.Context) (int, error) {
+func (r *jobRepo) ResetRunning(ctx context.Context, now time.Time) (int, error) {
 	res, err := r.ex.ExecContext(ctx,
 		`UPDATE job SET status = 'pending', updated_at = ? WHERE status = 'running'`,
-		fmtTime(time.Now().UTC()))
+		fmtTime(now))
 	if err != nil {
 		return 0, err
 	}

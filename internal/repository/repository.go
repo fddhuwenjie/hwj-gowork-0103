@@ -307,7 +307,7 @@ type JobRepo interface {
 	// FailedRetryable 返回失败且未超重试上限的作业。
 	FailedRetryable(ctx context.Context, limit int) ([]domain.Job, error)
 	// ResetRunning 进程启动时将中断的 running 作业重置为 pending。
-	ResetRunning(ctx context.Context) (int, error)
+	ResetRunning(ctx context.Context, now time.Time) (int, error)
 	// HasPendingOfType 判断是否已存在同类型 pending/running 作业（周期作业防重）。
 	HasPendingOfType(ctx context.Context, t domain.JobType) (bool, error)
 	Update(ctx context.Context, j *domain.Job) error

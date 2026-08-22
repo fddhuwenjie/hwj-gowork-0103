@@ -47,18 +47,23 @@ func (s *JobService) EnsureRecurring(ctx context.Context) error {
 
 // Recover 进程重启恢复：把中断的 running 作业重置为 pending。
 func (s *JobService) Recover(ctx context.Context) (int, error) {
-	n, err := s.d.Tx.Read().Jobs.ResetRunning(ctx)
+	var n int
+	err := s.d.Tx.WithinTx(ctx, func(r *repository.Repos) error {
+		var err error
+		n, err = r.Jobs.ResetRunning(ctx, s.d.Clk.Now())
+		if err != nil || n == 0 {
+			return err
+		}
+		return s.d.Audit.Record(ctx, r.Audits, audit.Entry{
+			EntityType: audit.EntityJob, EntityID: "-", Action: audit.ActionRecover,
+			Actor: "system", Detail: map[string]any{"reset": n},
+		})
+	})
 	if err != nil {
 		return 0, err
 	}
 	if n > 0 {
 		s.d.Log.Warn("作业中断恢复", "reset", n)
-		_ = s.d.Tx.WithinTx(ctx, func(r *repository.Repos) error {
-			return s.d.Audit.Record(ctx, r.Audits, audit.Entry{
-				EntityType: audit.EntityJob, EntityID: "-", Action: audit.ActionRecover,
-				Actor: "system", Detail: map[string]any{"reset": n},
-			})
-		})
 	}
 	return n, nil
 }

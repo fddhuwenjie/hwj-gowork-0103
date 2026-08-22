@@ -71,13 +71,17 @@ func TestRestartRecovery(t *testing.T) {
 	if err != nil || job.Status != domain.JobRunning {
 		t.Fatalf("重启后作业应保持 running: %v %+v", err, job)
 	}
-	n, err := store2.Read().Jobs.ResetRunning(ctx)
+	recoveredAt := now.Add(6 * time.Hour)
+	n, err := store2.Read().Jobs.ResetRunning(ctx, recoveredAt)
 	if err != nil || n != 1 {
 		t.Fatalf("应重置 1 个中断作业: n=%d err=%v", n, err)
 	}
 	job, _ = store2.Read().Jobs.Get(ctx, runningJob.ID)
 	if job.Status != domain.JobPending {
 		t.Fatalf("恢复后作业应为 pending，实际 %s", job.Status)
+	}
+	if !job.UpdatedAt.Equal(recoveredAt) {
+		t.Fatalf("恢复时间必须使用调用方提供的时钟，实际 %s", job.UpdatedAt)
 	}
 	// 到期作业可被领取执行
 	due, err := store2.Read().Jobs.Due(ctx, now.Add(time.Minute), 10)
