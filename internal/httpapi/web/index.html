@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机场助航灯光回路绝缘测试与夜航放行</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div>
+      <h1>助航灯光回路绝缘测试与夜航放行</h1>
+      <p class="subtitle">隔离 · 分级施压 · 异常复测 · 双人复核 · 夜航放行</p>
+    </div>
+  </div>
+  <div class="health" id="healthBadge" title="服务健康状态">检测中…</div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-tab="master" role="tab">主数据与隔离</button>
+  <button class="tab" data-tab="windows" role="tab">窗口编排</button>
+  <button class="tab" data-tab="testing" role="tab">分级测试闭环</button>
+  <button class="tab" data-tab="anomaly" role="tab">异常与复测</button>
+  <button class="tab" data-tab="release" role="tab">复核与放行</button>
+  <button class="tab" data-tab="risk" role="tab">夜航风险查询</button>
+</nav>
+
+<div id="banner" class="banner hidden" role="alert"></div>
+
+<main>
+  <!-- 主数据与隔离 -->
+  <section id="tab-master" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <h2>区域 / 调光器 / 回路</h2>
+        <form id="formRegion" class="inline-form">
+          <input name="code" placeholder="区域编码 RG-E" required>
+          <input name="name" placeholder="区域名称" required>
+          <button type="submit">创建区域</button>
+        </form>
+        <form id="formCCR" class="inline-form">
+          <input name="region_id" placeholder="区域 ID" required>
+          <input name="code" placeholder="调光器编码 CCR-01" required>
+          <input name="name" placeholder="名称" required>
+          <button type="submit">创建调光器</button>
+        </form>
+        <form id="formCircuit" class="inline-form">
+          <input name="region_id" placeholder="区域 ID" required>
+          <input name="ccr_id" placeholder="调光器 ID" required>
+          <input name="code" placeholder="回路编码 CKT-E1" required>
+          <input name="name" placeholder="回路名称" required>
+          <select name="risk_level">
+            <option value="high">高风险</option>
+            <option value="medium" selected>中风险</option>
+            <option value="low">低风险</option>
+          </select>
+          <button type="submit">创建回路</button>
+        </form>
+        <form id="formSegment" class="inline-form">
+          <input name="circuit_id" placeholder="回路 ID" required>
+          <input name="seq" type="number" min="1" placeholder="序号" required>
+          <input name="name" placeholder="区段名称" required>
+          <input name="length_m" type="number" min="0" placeholder="长度(米)" value="800">
+          <label class="check"><input name="required" type="checkbox" checked> 必测</label>
+          <button type="submit">添加区段</button>
+        </form>
+        <div id="masterLists" class="list-block"></div>
+      </div>
+      <div class="card">
+        <h2>天气 / 规则 / 仪器 / 隔离</h2>
+        <form id="formWeather" class="inline-form">
+          <input name="region_id" placeholder="区域 ID" required>
+          <select name="level">
+            <option value="1">1 级（良好）</option><option value="2">2 级</option>
+            <option value="3">3 级（阴雨）</option><option value="4">4 级</option>
+            <option value="5">5 级（恶劣）</option>
+          </select>
+          <input name="reporter" placeholder="填报人" required>
+          <button type="submit">填报天气</button>
+        </form>
+        <form id="formRule" class="inline-form">
+          <input name="code" placeholder="规则编码 RULE-2026-01" required>
+          <input name="created_by" placeholder="起草人" required>
+          <textarea name="content" rows="3" placeholder='规则内容 JSON' spellcheck="false"></textarea>
+          <button type="submit">起草规则</button>
+        </form>
+        <form id="formRuleActivate" class="inline-form">
+          <input name="id" placeholder="规则 ID" required>
+          <input name="expected_version" type="number" min="1" value="1" required>
+          <button type="submit">启用规则</button>
+        </form>
+        <form id="formInstrument" class="inline-form">
+          <input name="code" placeholder="仪器编码 INS-01" required>
+          <input name="name" placeholder="仪器名称" required>
+          <button type="submit">创建仪器</button>
+        </form>
+        <form id="formCert" class="inline-form">
+          <input name="instrument_id" placeholder="仪器 ID" required>
+          <input name="cert_no" placeholder="证书编号" required>
+          <input name="issued_at" placeholder="签发 2026-01-01T00:00:00Z" required>
+          <input name="expires_at" placeholder="到期 2027-01-01T00:00:00Z" required>
+          <button type="submit">登记证书</button>
+        </form>
+        <form id="formIsolation" class="inline-form">
+          <input name="circuit_id" placeholder="回路 ID" required>
+          <input name="operator_id" placeholder="操作人" required>
+          <button type="submit">申请隔离</button>
+        </form>
+        <form id="formConfirmIsolation" class="inline-form">
+          <input name="id" placeholder="许可 ID" required>
+          <input name="confirmer_id" placeholder="确认人（≠操作人）" required>
+          <input name="expected_version" type="number" min="1" value="1" required>
+          <button type="submit">双人确认隔离</button>
+        </form>
+        <form id="formRestoreIsolation" class="inline-form">
+          <input name="id" placeholder="许可 ID" required>
+          <input name="expected_version" type="number" min="1" required>
+          <button type="submit">恢复隔离</button>
+        </form>
+        <div id="masterExtra" class="list-block"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 窗口编排 -->
+  <section id="tab-windows" class="panel hidden">
+    <div class="card">
+      <h2>申报测试窗口</h2>
+      <form id="formWindow" class="inline-form">
+        <input name="circuit_id" placeholder="回路 ID" required>
+        <input name="planned_start" placeholder="开始 2026-08-21T20:00:00Z" required>
+        <input name="planned_end" placeholder="结束 2026-08-21T23:00:00Z" required>
+        <input name="applicant" placeholder="申报人" required>
+        <input name="idempotency_key" placeholder="幂等键（可选）">
+        <button type="submit">创建窗口</button>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>窗口列表</h2>
+        <button id="btnRefreshWindows" class="ghost">刷新</button>
+      </div>
+      <div id="windowList" class="list-block"></div>
+    </div>
+  </section>
+
+  <!-- 分级测试闭环 -->
+  <section id="tab-testing" class="panel hidden">
+    <div class="card">
+      <h2>创建 / 启用任务</h2>
+      <form id="formTask" class="inline-form">
+        <input name="circuit_id" placeholder="回路 ID" required>
+        <input name="window_id" placeholder="窗口 ID" required>
+        <input name="isolation_id" placeholder="隔离许可 ID" required>
+        <input name="instrument_id" placeholder="仪器 ID" required>
+        <input name="idempotency_key" placeholder="幂等键（可选）">
+        <button type="submit">创建任务</button>
+      </form>
+      <form id="formTaskStart" class="inline-form">
+        <input name="id" placeholder="任务 ID" required>
+        <input name="expected_version" type="number" min="1" value="1" required>
+        <button type="submit">启用任务（冻结快照）</button>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>任务读数台</h2>
+        <button id="btnLoadTask" class="ghost">加载任务</button>
+      </div>
+      <form id="formLoadTask" class="inline-form">
+        <input name="id" placeholder="任务 ID" required>
+        <button type="submit">加载</button>
+      </form>
+      <div id="taskDetail" class="list-block"></div>
+      <form id="formReading" class="inline-form hidden">
+        <input name="segment_id" placeholder="区段 ID" required>
+        <input name="voltage_level" type="number" min="1" placeholder="电压级次 V" required>
+        <input name="resistance_mohm" type="number" step="0.01" min="0" placeholder="绝缘电阻 MΩ" required>
+        <input name="recorded_by" placeholder="采集人" required>
+        <button type="submit">采集读数</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 异常与复测 -->
+  <section id="tab-anomaly" class="panel hidden">
+    <div class="card">
+      <div class="card-head">
+        <h2>异常工单</h2>
+        <div>
+          <select id="anomalyStatusFilter">
+            <option value="">全部状态</option>
+            <option value="open">未处理</option>
+            <option value="in_maintenance">维护中</option>
+            <option value="closed">已关闭</option>
+          </select>
+          <button id="btnRefreshAnomalies" class="ghost">刷新</button>
+        </div>
+      </div>
+      <div id="anomalyList" class="list-block"></div>
+    </div>
+  </section>
+
+  <!-- 复核与放行 -->
+  <section id="tab-release" class="panel hidden">
+    <div class="card">
+      <h2>送电复核</h2>
+      <form id="formReview" class="inline-form">
+        <input name="circuit_id" placeholder="回路 ID" required>
+        <input name="task_id" placeholder="任务 ID" required>
+        <input name="isolation_id" placeholder="隔离许可 ID" required>
+        <input name="submitter" placeholder="提交人" required>
+        <input name="check_items" placeholder="检查项（逗号分隔）" value="绝缘复测合格,隔离已恢复,接头检查正常">
+        <button type="submit">提交复核</button>
+      </form>
+      <form id="formReviewApprove" class="inline-form">
+        <input name="id" placeholder="复核单 ID" required>
+        <input name="reviewer" placeholder="复核人（≠提交人）" required>
+        <input name="expected_version" type="number" min="1" value="1" required>
+        <button type="submit">批准复核</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>夜航放行签发</h2>
+      <form id="formRelease" class="inline-form">
+        <input name="circuit_id" placeholder="回路 ID" required>
+        <input name="task_id" placeholder="任务 ID" required>
+        <input name="power_review_id" placeholder="复核单 ID" required>
+        <input name="issued_by" placeholder="签发人（≠复核人）" required>
+        <input name="expires_at" placeholder="截止 2026-08-22T08:00:00Z" required>
+        <input name="idempotency_key" placeholder="幂等键（可选）">
+        <button type="submit">签发夜航放行</button>
+      </form>
+      <div class="card-head"><h2>放行单</h2><button id="btnRefreshReleases" class="ghost">刷新</button></div>
+      <div id="releaseList" class="list-block"></div>
+    </div>
+  </section>
+
+  <!-- 夜航风险查询 -->
+  <section id="tab-risk" class="panel hidden">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <h2>临近窗口未完成复测回路</h2>
+          <div>
+            <input id="riskWithin" type="number" min="1" value="12" title="小时">
+            <button id="btnAtRisk" class="ghost">查询</button>
+          </div>
+        </div>
+        <div id="atRiskList" class="list-block"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>未放行任务（稳定分页）</h2>
+          <div>
+            <select id="unreleasedRisk">
+              <option value="">全部风险</option>
+              <option value="high">高</option><option value="medium">中</option><option value="low">低</option>
+            </select>
+            <button id="btnUnreleased" class="ghost">查询</button>
+          </div>
+        </div>
+        <div id="unreleasedList" class="list-block"></div>
+        <button id="btnUnreleasedMore" class="ghost hidden">下一页</button>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>校准到期且被占用的仪器</h2>
+          <div>
+            <input id="expiringDays" type="number" min="1" value="30" title="天">
+            <button id="btnExpiring" class="ghost">查询</button>
+          </div>
+        </div>
+        <div id="expiringList" class="list-block"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>调光器回路绝缘衰减趋势</h2>
+          <div>
+            <input id="trendCcr" placeholder="调光器 ID">
+            <button id="btnTrend" class="ghost">查询</button>
+          </div>
+        </div>
+        <div id="trendList" class="list-block"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>规则版本判定差异</h2>
+          <div>
+            <input id="diffCircuit" placeholder="回路 ID">
+            <input id="diffFrom" placeholder="旧规则编码">
+            <input id="diffTo" placeholder="新规则编码">
+            <button id="btnDiff" class="ghost">对比</button>
+          </div>
+        </div>
+        <div id="diffResult" class="list-block"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">单进程 Go HTTP JSON 服务 · SQLite 持久化 · 全部状态变更可审计</footer>
+<script src="/static/app.js" defer></script>
+</body>
+</html>
