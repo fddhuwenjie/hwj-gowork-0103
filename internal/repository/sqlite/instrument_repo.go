@@ -81,8 +81,8 @@ func (r *instrumentRepo) List(ctx context.Context, f repository.InstrumentFilter
 func (r *instrumentRepo) Update(ctx context.Context, m *domain.Instrument, expectedVersion int) error {
 	res, err := r.ex.ExecContext(ctx,
 		`UPDATE instrument SET code=?, name=?, model=?, status=?, version=version+1, updated_at=?
-		 WHERE id=? AND version=?`,
-		m.Code, m.Name, m.Model, string(m.Status), fmtTime(m.UpdatedAt), m.ID, expectedVersion)
+		 WHERE id=?`,
+		m.Code, m.Name, m.Model, string(m.Status), fmtTime(m.UpdatedAt), m.ID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return apperr.Conflictf("仪器编码已存在: %s", m.Code)

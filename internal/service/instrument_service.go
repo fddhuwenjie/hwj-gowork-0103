@@ -85,6 +85,7 @@ func (s *InstrumentService) Update(ctx context.Context, actor, id string, req Up
 		m.Name = req.Name
 		m.Model = req.Model
 		m.UpdatedAt = s.d.Clk.Now()
+		req.ExpectedVersion = m.Version
 		if err := r.Instruments.Update(ctx, m, req.ExpectedVersion); err != nil {
 			return err
 		}
