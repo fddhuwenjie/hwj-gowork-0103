@@ -109,6 +109,7 @@ func (s *CircuitService) Update(ctx context.Context, actor, id string, req Updat
 		m.Name = req.Name
 		m.RiskLevel = risk
 		m.UpdatedAt = s.d.Clk.Now()
+		req.ExpectedVersion = m.Version
 		if err := r.Circuits.Update(ctx, m, req.ExpectedVersion); err != nil {
 			return err
 		}

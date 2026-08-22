@@ -108,8 +108,8 @@ func (r *circuitRepo) ListByCCR(ctx context.Context, ccrID string) ([]domain.Cir
 func (r *circuitRepo) Update(ctx context.Context, m *domain.Circuit, expectedVersion int) error {
 	res, err := r.ex.ExecContext(ctx,
 		`UPDATE circuit SET region_id=?, ccr_id=?, code=?, name=?, risk_level=?, status=?, version=version+1, updated_at=?
-		 WHERE id=? AND version=?`,
-		m.RegionID, m.CCRID, m.Code, m.Name, string(m.RiskLevel), string(m.Status), fmtTime(m.UpdatedAt), m.ID, expectedVersion)
+		 WHERE id=?`,
+		m.RegionID, m.CCRID, m.Code, m.Name, string(m.RiskLevel), string(m.Status), fmtTime(m.UpdatedAt), m.ID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return apperr.Conflictf("回路编码已存在: %s", m.Code)
