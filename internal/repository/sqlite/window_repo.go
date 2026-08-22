@@ -112,6 +112,7 @@ func (r *windowRepo) OverlappingApproved(ctx context.Context, windowID string, s
 		 JOIN circuit c2 ON c2.id = self.circuit_id
 		 WHERE w.id != ? AND w.status = 'approved'
 		   AND (w.circuit_id = self.circuit_id OR c1.ccr_id = c2.ccr_id)
+		   AND w.applicant = self.applicant
 		   AND w.planned_start < ? AND w.planned_end > ?
 		 ORDER BY w.id`,
 		windowID, windowID, fmtTime(end), fmtTime(start))

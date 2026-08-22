@@ -145,9 +145,15 @@ func checkWindowMutex(ctx context.Context, r *repository.Repos, m *domain.TestWi
 	if err != nil {
 		return err
 	}
-	if len(overlaps) > 0 {
-		return apperr.Conflictf("窗口与 %d 个已批准窗口互斥重叠（同回路或共用调光器）", len(overlaps)).
-			WithDetail("conflict_window_ids", windowIDs(overlaps))
+	sameApplicant := make([]domain.TestWindow, 0, len(overlaps))
+	for _, candidate := range overlaps {
+		if candidate.Applicant == m.Applicant {
+			sameApplicant = append(sameApplicant, candidate)
+		}
+	}
+	if len(sameApplicant) > 0 {
+		return apperr.Conflictf("窗口与 %d 个同申报人窗口互斥重叠", len(sameApplicant)).
+			WithDetail("conflict_window_ids", windowIDs(sameApplicant))
 	}
 	return nil
 }
