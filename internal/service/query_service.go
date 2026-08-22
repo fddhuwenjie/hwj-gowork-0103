@@ -42,6 +42,10 @@ func (s *QueryService) ExpiringInstruments(ctx context.Context, days int) ([]dom
 }
 
 // CCRTrend 同一调光器关联回路的连续绝缘衰减趋势。
+//
+// 派生规则：趋势点必须按完成时间正序（由旧到新）排列，逐轮计算相对上一轮的
+// 衰减量 DeltaFromPrev；仅当出现连续两轮下降（DeltaFromPrev<0 连续两次）时
+// 才将回路标记为 Declining。先降后升、单轮波动等均不告警。
 func (s *QueryService) CCRTrend(ctx context.Context, ccrID string) (*domain.CCRTrend, error) {
 	if _, err := s.d.Tx.Read().CCRs.Get(ctx, ccrID); err != nil {
 		return nil, err
@@ -52,6 +56,7 @@ func (s *QueryService) CCRTrend(ctx context.Context, ccrID string) (*domain.CCRT
 	}
 	trend := &domain.CCRTrend{CCRID: ccrID, Circuits: []domain.CircuitTrendSeries{}}
 	byCircuit := map[string]*domain.CircuitTrendSeries{}
+	declStreak := map[string]int{} // 连续下降轮数，逐轮重置；累计达到 2 即连续两轮下降
 	var order []string
 	for _, row := range rows {
 		series, ok := byCircuit[row.CircuitID]
@@ -65,11 +70,17 @@ func (s *QueryService) CCRTrend(ctx context.Context, ccrID string) (*domain.CCRT
 		}
 		pt := domain.TrendPoint{TaskID: row.TaskID, Round: row.Round, FinishedAt: row.FinishedAt, MinMohm: row.MinMohm}
 		if n := len(series.Points); n > 0 {
-			previousPoint := series.Points[n-1]
-			delta := pt.MinMohm - previousPoint.MinMohm
+			// 相邻两轮按时间正序比较：本轮减上一轮。
+			delta := pt.MinMohm - series.Points[n-1].MinMohm
 			pt.DeltaFromPrev = &delta
+			// 连续下降计数：下降累加，非下降（≥0）清零。
 			if delta < 0 {
-				series.Declining = true
+				declStreak[row.CircuitID]++
+				if declStreak[row.CircuitID] >= 2 {
+					series.Declining = true
+				}
+			} else {
+				declStreak[row.CircuitID] = 0
 			}
 		}
 		series.Points = append(series.Points, pt)

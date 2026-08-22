@@ -190,7 +190,10 @@ func (r *queryRepo) ExpiringInstruments(ctx context.Context, now, until time.Tim
 	return out, rows.Err()
 }
 
-// CCRTrendRaw 同一调光器下各回路已完成任务的最小封存读数（按回路、时间排序）。
+// CCRTrendRaw 同一调光器下各回路已完成任务的最小封存读数，按回路分组、
+// 完成时间正序（由旧到新）返回：趋势派生必须以时间正序比较相邻两轮，
+// 故 SQL 返回顺序即趋势点顺序。finished_at 为完成时刻定宽字符串，字符串
+// 升序即时间升序；同值时以任务 id 升序作为稳定决胜。
 func (r *queryRepo) CCRTrendRaw(ctx context.Context, ccrID string) ([]repository.CCRTrendRow, error) {
 	rows, err := r.ex.QueryContext(ctx,
 		`SELECT c.id, c.code, c.risk_level, t.id, t.round, t.finished_at,
@@ -199,7 +202,7 @@ func (r *queryRepo) CCRTrendRaw(ctx context.Context, ccrID string) ([]repository
 		 FROM test_task t
 		 JOIN circuit c ON c.id = t.circuit_id
 		 WHERE c.ccr_id = ? AND t.status = 'completed'
-		 ORDER BY c.id, t.finished_at DESC, t.id DESC`, ccrID)
+		 ORDER BY c.id, t.finished_at ASC, t.id ASC`, ccrID)
 	if err != nil {
 		return nil, err
 	}
